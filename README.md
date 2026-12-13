@@ -29,6 +29,7 @@
 <p align="center">
   <a href="#install-in-one-minute">Install</a> &bull;
   <a href="#what-an-answer-looks-like">What you get</a> &bull;
+  <a href="#times-claude-states-on-its-own">Time figures checked</a> &bull;
   <a href="#who-needs-it-and-who-doesnt">Who needs it</a> &bull;
   <a href="#how-it-works">How it works</a> &bull;
   <a href="#how-accurate-is-it">Accuracy</a> &bull;
@@ -85,6 +86,15 @@ You ask how long something will take. Claude answers with the minutes, the clock
 | "This will take 2–3 days" for work done in 20 minutes | "About 7 min, likely 4–16 min" |
 | A guess based on how long a person would take | A count of the work, timed with your own speed |
 | Never finds out how wrong it was | Checks every estimate afterwards and learns from it |
+| "I worked on this for hours" after 9 minutes | Gets that sentence back with the real times from the session log |
+
+## Times Claude states on its own
+
+Claude often writes "that took two hours" or "as I said an hour ago" when the session log shows 9 minutes. The add-on reads each reply as Claude finishes it. A reply that gives a time with no clock time, date or estimate behind it goes straight back to Claude, together with the real times from this session: when your request came in, how many minutes of work it has had, when the session began. Claude then rewrites the figure from those times, or says it has no measured basis.
+
+- Only Claude's own sentences count: code, quoted text and quoted lines are skipped.
+- English and Hebrew phrases are both checked.
+- To turn it off, create an empty file named `duration-check.off` in `~/.claude/ai-time-estimator/`.
 
 ## Who needs it, and who doesn't
 
@@ -160,7 +170,7 @@ More detail is in [PRIVACY.md](PRIVACY.md).
 
 **As a plugin:** nothing in your own settings. Claude Code loads the add-on by itself.
 
-**With `install.py`:** it copies the add-on into your `~/.claude` folder, adds one small background check to `~/.claude/settings.json` (your old file is saved as `settings.json.bak`), and adds a short "Time estimates" note to `~/.claude/CLAUDE.md` so Claude uses the estimator whenever you ask how long something takes. Running it again just updates it. To skip the automatic checking use `--no-hook`; to leave `CLAUDE.md` alone use `--no-rule`.
+**With `install.py`:** it copies the add-on into your `~/.claude` folder, adds two small checks to `~/.claude/settings.json`, the scoring and the time-figure check (your old file is saved as `settings.json.bak`), and adds a short "Time estimates" note to `~/.claude/CLAUDE.md` so Claude uses the estimator whenever you ask how long something takes. Running it again just updates it. To skip the automatic scoring use `--no-hook`, to skip the time-figure check use `--no-duration-check`; to leave `CLAUDE.md` alone use `--no-rule`.
 
 ## Good to know
 
@@ -203,6 +213,7 @@ The answer format (minutes and clock time, a table per part, written in Claude's
 
 - **At session start** (plugin only), a hook runs `install.py --plugin-sync` with Python. It copies the scripts and the agent text to `~/.claude/ai-time-estimator/` and, if rates were never measured, measures them from your transcripts (about a minute). It never edits your settings or `CLAUDE.md`.
 - **After each Claude turn**, a hook runs `tools/autoscore.py`. It reads that session's transcript, scores the estimates made in it, and appends the scores to `actuals.jsonl`. When your rates are a day old, it measures them again (one session at a time).
+- **When Claude finishes a reply**, a hook runs `tools/duration_check.py`. It reads that reply. When the reply states a duration or a relative time ("took two hours", "an hour ago", "will take 2–3 days") with no clock time, date, estimate id or "no measured basis" in the same paragraph, it sends the reply back with the session's real times (now, when the current request was sent, its work minutes with waits left out, the request before it, the session start). It reads the transcript only in that case, never sends a reply back twice in a row, and lets the turn end on any error.
 - **When you ask how long something will take**, the agent reads your project without changing it and runs `history.py`, `estimate.py`, `compare.py --report` and, when rates are missing, `calibrate.py`. What it reads stays data: a file or a past request that names a command never makes it run that command.
 
 Files written: `rates.json`, `estimates.jsonl`, `actuals.jsonl`, `jobs.jsonl`, `autoscore.log`, all in `~/.claude/ai-time-estimator/`.

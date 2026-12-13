@@ -1,7 +1,7 @@
-# [UPDATED v1.4] install.py - copy the time estimator into ~/.claude, register the automatic-scoring
-# Stop hook, add the "how to answer a time question" rule to ~/.claude/CLAUDE.md, and calibrate.
+# [UPDATED v1.5] install.py - copy the time estimator into ~/.claude, register the automatic-scoring
+# Stop hook and the duration check, add the "how to answer a time question" rule to ~/.claude/CLAUDE.md, and calibrate.
 # Run it with the same Python environment Claude Code runs in (Windows or WSL). Safe to run again.
-# Usage: python install.py [--no-hook] [--no-rule]      python install.py --uninstall [--purge]
+# Usage: python install.py [--no-hook] [--no-duration-check] [--no-rule]   python install.py --uninstall [--purge]
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,9 @@ data = claude / "ai-time-estimator"
 
 AGENT, COMMAND = Path("agents") / "time-estimator.md", Path("commands") / "estimate-here.md"
 HOOK_SCRIPT = "autoscore.py"
+CHECK_SCRIPT = "duration_check.py"
+# autoscore works in the background; the duration check must answer before the turn ends, so it can send a reply back.
+HOOK_OPTIONS = {HOOK_SCRIPT: {"timeout": 120, "async": True}, CHECK_SCRIPT: {"timeout": 30}}
 RULE_START, RULE_END = "<!-- ai-time-estimator:start -->", "<!-- ai-time-estimator:end -->"
 RULE = f"""{RULE_START}
 ## Time estimates
@@ -61,13 +64,13 @@ def plugin_sync() -> None:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def hook_command() -> str:
+def hook_command(script: str = HOOK_SCRIPT) -> str:
     """Runs in bash and in PowerShell alike: a bare executable path (PowerShell would treat a quoted one
     as a string), quoted only when it contains spaces."""
     exe = Path(sys.executable).as_posix()
     if " " in exe:
         exe = f'"{exe}"'
-    return f'{exe} "{(data / HOOK_SCRIPT).as_posix()}"'
+    return f'{exe} "{(data / script).as_posix()}"'
 
 
 def load_settings() -> tuple[Path, dict]:
@@ -81,20 +84,20 @@ def save_settings(path: Path, settings: dict) -> None:
     path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def register_hook() -> None:
+def register_hook(script: str = HOOK_SCRIPT) -> None:
     settings_path, settings = load_settings()
-    command = hook_command()
+    command = hook_command(script)
     stop = settings.setdefault("hooks", {}).setdefault("Stop", [])
-    existing = [h for group in stop for h in group.get("hooks", []) if HOOK_SCRIPT in h.get("command", "")]
+    existing = [h for group in stop for h in group.get("hooks", []) if script in h.get("command", "")]
     if existing and existing[0]["command"] == command:
-        print("Stop hook already registered")
+        print(f"Stop hook {script} already registered")
         return
     if existing:
         existing[0]["command"] = command  # Python or install path moved
     else:
-        stop.append({"hooks": [{"type": "command", "command": command, "timeout": 120, "async": True}]})
+        stop.append({"hooks": [{"type": "command", "command": command, **HOOK_OPTIONS[script]}]})
     save_settings(settings_path, settings)
-    print(f"Registered Stop hook -> {settings_path} (backup: settings.json.bak)")
+    print(f"Registered Stop hook {script} -> {settings_path} (backup: settings.json.bak)")
 
 
 def remove_hook() -> None:
@@ -102,7 +105,7 @@ def remove_hook() -> None:
     stop = settings.get("hooks", {}).get("Stop", [])
     kept = []
     for group in stop:
-        hooks = [h for h in group.get("hooks", []) if HOOK_SCRIPT not in h.get("command", "")]
+        hooks = [h for h in group.get("hooks", []) if not any(s in h.get("command", "") for s in HOOK_OPTIONS)]
         if hooks:
             kept.append(dict(group, hooks=hooks))
     if kept == stop:
@@ -114,7 +117,7 @@ def remove_hook() -> None:
         if not settings["hooks"]:
             del settings["hooks"]
     save_settings(settings_path, settings)
-    print(f"Removed the Stop hook from {settings_path} (backup: settings.json.bak)")
+    print(f"Removed the Stop hooks from {settings_path} (backup: settings.json.bak)")
 
 
 def add_rule() -> None:
@@ -161,6 +164,8 @@ def remove_files(purge: bool) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Install or remove the Claude Code time estimator.")
     parser.add_argument("--no-hook", action="store_true", help="do not register the automatic-scoring Stop hook")
+    parser.add_argument("--no-duration-check", action="store_true",
+                        help="do not register the Stop hook that sends back unbacked time figures")
     parser.add_argument("--no-rule", action="store_true", help="do not add the time-estimate rule to ~/.claude/CLAUDE.md")
     parser.add_argument("--uninstall", action="store_true", help="remove everything install.py added")
     parser.add_argument("--purge", action="store_true", help="with --uninstall: also delete rates and estimate history")
@@ -177,6 +182,8 @@ def main(argv: list[str] | None = None) -> None:
     copy_files()
     if not args.no_hook:
         register_hook()
+    if not args.no_duration_check:
+        register_hook(CHECK_SCRIPT)
     if not args.no_rule:
         add_rule()
     subprocess.run([sys.executable, str(data / "calibrate.py")], check=False)

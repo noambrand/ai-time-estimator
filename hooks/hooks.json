@@ -22,6 +22,15 @@
             "async": true
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/tools/duration_check.py\" || python \"${CLAUDE_PLUGIN_ROOT}/tools/duration_check.py\"",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }

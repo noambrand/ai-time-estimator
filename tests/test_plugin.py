@@ -31,7 +31,11 @@ class PluginFiles(unittest.TestCase):
         for event in hooks.values():
             for group in event:
                 for hook in group["hooks"]:
-                    self.assertTrue(hook["async"], "the plugin's hooks must never block Claude Code")
+                    if "duration_check.py" in hook["command"]:   # must answer before the turn ends
+                        self.assertFalse(hook.get("async"))
+                        self.assertLessEqual(hook["timeout"], 30)
+                    else:
+                        self.assertTrue(hook["async"], "the plugin's other hooks must never hold Claude Code up")
                     for rel in set(re.findall(r'\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+)', hook["command"])):
                         self.assertTrue((ROOT / rel).is_file(), rel)
 

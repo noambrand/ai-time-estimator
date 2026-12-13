@@ -45,6 +45,14 @@ class Installer(IsolatedTest):
         self.assertEqual([p.name for p in self.install.data.iterdir()], ["rates.json"])
         self.assertEqual(self.calibrate_calls, 0)
 
+    def test_install_registers_the_duration_check_as_a_waiting_hook(self):
+        self.run_main("--no-hook", "--no-rule")
+        stop = json.loads(self.settings.read_text(encoding="utf-8"))["hooks"]["Stop"]
+        checks = [h for group in stop for h in group["hooks"] if "duration_check.py" in h["command"]]
+        self.assertEqual(len(checks), 1)
+        self.assertNotIn("async", checks[0])
+        self.assertTrue((self.install.data / "duration_check.py").exists())
+
     def test_uninstall_purge_deletes_the_data_and_empty_hook_sections(self):
         self.settings.write_text(json.dumps({"model": "opus"}), encoding="utf-8")
         self.run_main()
@@ -54,7 +62,7 @@ class Installer(IsolatedTest):
 
     def test_opt_outs_leave_settings_and_claude_md_alone(self):
         before = (self.settings.read_text(encoding="utf-8"), self.md.read_text(encoding="utf-8"))
-        self.run_main("--no-hook", "--no-rule")
+        self.run_main("--no-hook", "--no-duration-check", "--no-rule")
         self.assertEqual((self.settings.read_text(encoding="utf-8"), self.md.read_text(encoding="utf-8")), before)
         self.assertTrue((self.install.data / "autoscore.py").exists())
 
