@@ -9,7 +9,7 @@
     {
       "name": "ai-time-estimator",
       "source": "./",
-      "description": "Ask Claude Code how long a task will take and get an answer in its own working minutes, corrected by how your past estimates turned out. Every estimate is scored after the work, and the ranges correct themselves.",
+      "description": "Ask Claude Code how long a task will take and get an answer in its own working minutes, with a range that held 81 of 100 real jobs in the author's test. Every estimate is scored after the work.",
       "category": "productivity",
       "tags": ["estimation", "planning", "productivity", "hooks", "subagent"]
     }

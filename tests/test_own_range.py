@@ -1,4 +1,4 @@
-# [UPDATED v1.0] test_own_range.py - Claude's own range as the estimate: corrected only from own-range results,
+# [UPDATED v1.0] test_own_range.py - Claude's own range as the estimate: its ends stretched,
 # with the counts kept as the cross-check; plus the two lookups that must not read more than they need.
 from __future__ import annotations
 
@@ -40,9 +40,11 @@ class OwnRange(IsolatedTest):
 
     def test_own_range_is_the_estimate_and_the_counts_are_the_cross_check(self):
         printed, record = self.run_main({"low": 4, "likely": 9, "high": 25})
-        self.assertEqual((record["p10"], record["p50"], record["p90"], record["method"]), (4, 9, 25, "own_range"))
+        self.assertEqual((record["p10"], record["p50"], record["p90"], record["method"]), (2, 9, 50, "own_range"))
+        self.assertEqual((record["raw_p10"], record["raw_p50"], record["raw_p90"]), (4, 9, 25))
         self.assertAlmostEqual(record["counts_p50"], 1.4)
-        self.assertIn("P10 4.0 min | P50 9.0 min | P90 25.0 min", printed)
+        self.assertIn("P10 2.0 min | P50 9.0 min | P90 50.0 min", printed)
+        self.assertIn("Own range: P10 4.0 | P50 9.0 | P90 25.0 min", printed)
         self.assertIn("Cross-check from the counts: P10 1.4 | P50 1.4 | P90 1.4 min", printed)
 
     def test_without_own_range_the_counts_are_the_estimate(self):
@@ -50,39 +52,17 @@ class OwnRange(IsolatedTest):
         self.assertEqual((record["p50"], record["method"]), (1.4, "counts"))
         self.assertNotIn("Cross-check", printed)
 
-    def test_each_method_is_corrected_from_its_own_results_only(self):
-        # own ranges 0.5-1-2 with a real time of 8: half of the way (in ratios) is x4 for the low end, x2 for the high
-        self.write_actuals(*[scored(3.0, 1.0)] * 12, *[scored(8.0, 1.0, "own_range")] * 12)
+    def test_past_results_do_not_move_an_own_range_and_each_method_keeps_its_own_record(self):
+        self.write_actuals(*[scored(3.0, 1.0)] * 12, *[scored(8.0, 1.0, "own_range")] * 11)
         printed, own = self.run_main({"low": 4, "likely": 9, "high": 25})
-        self.assertEqual((own["correction"]["low"], own["correction"]["high"]), (4.0, 2.0))
-        self.assertEqual((own["p10"], own["p50"], own["p90"], own["raw_p90"]), (9.0, 9.0, 50.0, 25.0))  # low stops at likely
-        self.assertIn("low end x4.00, high end x2.00", printed)
-        self.assertIn("Own range: P10 4.0 | P50 9.0 | P90 25.0 min", printed)
-        self.assertIn("Track record: 0 of 12", printed)
-        self.assertEqual(self.run_main()[1]["correction"]["shift"], 3.0)
-
-    def test_old_results_do_not_correct_a_first_own_range(self):
-        self.write_actuals(*[scored(3.0, 1.0)] * 12)
-        printed, record = self.run_main({"low": 4, "likely": 9, "high": 25})
-        self.assertIsNone(record["correction"])
-        self.assertIn("Track record: no scored estimates yet.", printed)
+        self.assertEqual((own["correction"], own["p10"], own["p50"], own["p90"]), (None, 2, 9, 50))
+        self.assertIn("Track record: 0 of 11", printed)
+        self.assertEqual(self.run_main()[1]["correction"]["shift"], 3.0)      # the counts still learn from theirs
 
     def test_a_known_wait_is_a_floor_for_the_own_range(self):
         wait = [{"cmd": "sleep 600", "fixed_seconds": 600}]
         _, record = self.run_main({"low": 4, "likely": 9, "high": 25}, wait, {"sleep 600": 1})
-        self.assertEqual((record["p10"], record["p50"], record["p90"]), (10, 10, 25))
-
-    def test_the_ends_move_apart_when_results_scatter(self):
-        self.write_actuals(*[scored(0.125, 1.0, "own_range")] * 6, *[scored(8.0, 1.0, "own_range")] * 6)
-        _, record = self.run_main({"low": 4, "likely": 9, "high": 25})
-        self.assertEqual((record["correction"]["low"], record["correction"]["high"]), (0.5, 2.0))
-        self.assertEqual((record["p10"], record["p50"], record["p90"]), (2.0, 9.0, 50.0))
-
-    def test_the_correction_never_goes_below_a_known_wait(self):
-        self.write_actuals(*[scored(0.125, 1.0, "own_range")] * 12)
-        _, record = self.run_main({"low": 12, "likely": 15, "high": 25}, [{"cmd": "sleep 600", "fixed_seconds": 600}],
-                                  {"sleep 600": 1})
-        self.assertEqual((record["p10"], record["p50"], record["p90"]), (10.0, 15.0, 15.0))
+        self.assertEqual((record["p10"], record["p50"], record["p90"]), (10, 10, 50))
 
     def test_a_wrong_own_range_stops_the_run(self):
         for bad in ({"low": 5, "likely": 4, "high": 9}, {"low": 0, "likely": 4, "high": 9}, {"likely": 4}, "4-9",
