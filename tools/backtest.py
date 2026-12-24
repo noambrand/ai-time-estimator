@@ -1,4 +1,4 @@
-# [UPDATED v1.2] backtest.py - test the time model on your own history, without waiting for estimates.
+# [UPDATED v1.3] backtest.py - test the time model on your own history, without waiting for estimates.
 # Every past request (a typed message up to the next one) is replayed: its REAL tool calls go into
 # estimate.simulate() as one scenario, and the predicted P10/P50/P90 are compared with its real active time.
 # Counts are exact here, so this measures the time model alone, not the estimator's counting.
@@ -44,6 +44,9 @@ def past_requests(since_ts: float, until_ts: float = float("inf"), project: str 
     """(transcript path, cwd, request window, measured request) for every typed request in main sessions."""
     for path in cc_log.find_transcripts(since_ts):
         if "subagents" in path.parts:
+            continue
+        # The folder is in the first lines, so other projects' transcripts are not read in full.
+        if project and cc_log.transcript_cwd(path) not in ("", project):
             continue
         stream = cc_log.load_streams(path, since_ts, until_ts).get("main")
         if not stream or (project and cc_log.norm_path(stream["cwd"]) != project):
@@ -91,7 +94,7 @@ def holdout_split(since_ts: float, share: float) -> float:
     """The time after which the newest `share` of typed requests were made."""
     starts = sorted(e["ts"] for path in cc_log.find_transcripts(since_ts) if "subagents" not in path.parts
                     for e in cc_log.load_streams(path, since_ts).get("main", {"events": []})["events"]
-                    if e["kind"] == "human")
+                    if cc_log.is_request(e))
     return starts[int(len(starts) * (1 - share))] - 0.001 if starts else time.time()
 
 

@@ -1,4 +1,4 @@
-# [UPDATED v1.7] compare.py - measure what the worker actually did after an estimate, score the estimate,
+# [UPDATED v1.8] compare.py - measure what the worker actually did after an estimate, score the estimate,
 # and show which count and which scenario were wrong. --report summarizes all past comparisons.
 # Usage: python compare.py [--id E2026...] [--session path.jsonl] [--until 2026-11-13T14:05:00]
 #        python compare.py --report
@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 import cc_log
-from estimate import command_names, expected_scenario, is_final, likely_counts, scenarios_of
+from estimate import command_names, expected_scenario, is_final, likely_counts, method_of, raw_of, scenarios_of
 
 FIELDS = ("reads", "searches", "edits", "other_calls", "bookkeeping", "commands", "fix_loops", "write_lines")
 # Which window measures an estimate. The work of a background agent is in that agent's own transcript, not in
@@ -95,7 +95,7 @@ def worker_of(est: dict) -> str:
 
 def task_end(events: list[dict], start: float) -> float:
     """The task ends where the user's next message begins a new request. Without one it is still running."""
-    nxt = next((e["ts"] for e in events if e["kind"] == "human" and e["ts"] > start), None)
+    nxt = next((e["ts"] for e in events if cc_log.is_request(e) and e["ts"] > start), None)
     return nxt - 0.001 if nxt is not None else float("inf")
 
 
@@ -147,7 +147,7 @@ def work_start(events: list[dict], est_ts: float, until: float) -> float:
     """When the work began. Normally the first human message after the estimate (the "go").
     But if the worker already made real tool calls before any human message (in-session estimate
     followed straight by the work), the work began at the estimate itself."""
-    first_human = next((e["ts"] for e in events if e["kind"] == "human" and est_ts <= e["ts"] <= until), None)
+    first_human = next((e["ts"] for e in events if cc_log.is_request(e) and est_ts <= e["ts"] <= until), None)
     if first_human is None:
         return est_ts
     worked = any(ev["kind"] == "turn" and est_ts <= ev["end"] < first_human and any(map(is_work, ev["tools"]))
@@ -167,7 +167,7 @@ ESTIMATOR_COMMAND = re.compile(r"ai-time-estimator|\bestimate\.py\b|\bcalibrate\
 
 def requests(events: list[dict]) -> list[dict]:
     """One window per typed request: from a human message to just before the next one."""
-    humans = [e for e in events if e["kind"] == "human"]
+    humans = [e for e in events if cc_log.is_request(e)]
     return [{"start": h["ts"], "until": humans[i + 1]["ts"] - 0.001 if i + 1 < len(humans) else float("inf"),
              "text": h.get("text", "")} for i, h in enumerate(humans)]
 
@@ -330,13 +330,18 @@ def report() -> None:
     rough = [r for r in rows if r.get("closest_scenario") and r.get("main_scenario")
              and r["closest_scenario"] != r["main_scenario"]]
     print(f"Runs that did not follow the main scenario: {len(rough)}/{len(rows)}")
-    pairs = [(r["active_min"], r["p50"], r["baseline"]) for r in rows if r.get("baseline") and r["active_min"] > 0]
+    pairs = [(r["active_min"], r.get("counts_p50") or r["p50"], r["baseline"]) for r in rows if r.get("baseline") and r["active_min"] > 0]
     if pairs:
         full = statistics.median(abs(p - a) / a for a, p, _ in pairs)
         simple = statistics.median(abs(b - a) / a for a, _, b in pairs)
         closer = sum(1 for a, p, b in pairs if abs(p - a) < abs(b - a))
         print(f"Typical error: full model {full:.0%} | simple baseline {simple:.0%} | full model closer in {closer}/{len(pairs)}")
         print("If after ~10 tasks the baseline is as accurate, the simulation is not worth keeping.")
+    own = [(r["active_min"], raw_of(r, "p50"), r["counts_p50"]) for r in rows
+           if method_of(r) == "own_range" and r.get("counts_p50") and r["active_min"] > 0]
+    if own:
+        closer = sum(1 for a, o, c in own if abs(math.log(o / a)) < abs(math.log(c / a)))
+        print(f"Own range (before correction) closer than the counts in {closer}/{len(own)}")
 
 
 def main() -> None:
@@ -402,7 +407,7 @@ def store_unscored(est: dict, session: Path, reason: str) -> dict:
     return store_row({"estimate_id": est["id"], "session": str(session), "task": est["task"],
                       "task_type": est.get("task_type", "other"), "p10": est["p10"], "p50": est["p50"],
                       "p90": est["p90"], **{f"raw_{q}": est.get(f"raw_{q}", est[q]) for q in ("p10", "p50", "p90")},
-                      "status": "unscored", "reason": reason})
+                      "method": method_of(est), "status": "unscored", "reason": reason})
 
 
 def rescore(ids: list[str]) -> None:
@@ -470,6 +475,7 @@ def score_and_log(est: dict, session: Path, exact: bool, until: float,
            "active_min": round(actual["active_min"], 2), "human_min": round(actual["human_min"], 2),
            "background_wait_min": round(actual["background_wait_min"], 2),
            "turns": actual["turns"], "subagent_calls": actual["subagent_calls"], "baseline": est.get("baseline"),
+           "method": method_of(est), "counts_p50": est.get("counts_p50"),
            "main_scenario": expected_scenario(scenarios).get("name", "single"), "closest_scenario": closest,
            "predicted": likely_counts(expected_scenario(scenarios), command_names(est["counts"])),
            "actual": actual["counts"], "status": status, "window": window}

@@ -1,4 +1,4 @@
-# [UPDATED v1.7] cc_log.py - shared Claude Code transcript parsing for the AI time estimator
+# [UPDATED v1.8] cc_log.py - shared Claude Code transcript parsing for the AI time estimator
 # Parsing rules follow dioptx/cctime: merge streamed assistant chunks by requestId,
 # keep the usage with the highest output_tokens, tool time = tool_use -> tool_result gap.
 from __future__ import annotations
@@ -39,6 +39,14 @@ SYSTEM_PREFIXES = ("<task-notification>", "Another Claude session sent a message
                    "Base directory for this skill", "<local-command-stdout>", "<local-command-stderr>",
                    "<local-command-caveat>", "<bash-stdout>", "<bash-stderr>")
 SYSTEM_ORIGINS = {"task-notification", "peer"}
+# Typed by the user, but no request for a job: the interruption marker, a `!` shell command, and slash commands that
+# steer Claude Code itself. The job before them goes on after them (/compact in the middle of long work).
+NO_REQUEST_PREFIXES = ("[Request interrupted by user", "<bash-input>")
+CONTROL_COMMANDS = {"compact", "clear", "model", "effort", "fast", "login", "logout", "config", "status", "usage", "cost",
+                    "context", "help", "permissions", "resume", "exit", "quit", "plugin", "mcp", "memory", "doctor",
+                    "hooks", "agents", "rename", "theme", "vim", "add-dir", "ide", "terminal-setup", "output-style",
+                    "statusline", "tasks", "workflows", "rewind", "export", "copy", "feedback", "release-notes"}
+COMMAND_NAME = re.compile(r"<command-name>\s*/?([\w:.-]+)\s*</command-name>")
 NOTICE_TOOL_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
 TEAMMATE_ID = re.compile(r'<teammate-message[^>]*\bteammate_id="([^"]+)"')  # a named agent reporting back
 HUMAN_TEXT_CHARS = 300       # start of each typed message kept (history.py shows it)
@@ -143,6 +151,17 @@ def is_system_line(obj: dict, text: str) -> bool:
     if kind in SYSTEM_ORIGINS or obj.get("promptSource") == "system" or obj.get("turnOrigin") in ("task_notification", "peer"):
         return True
     return bool(obj.get("isCompactSummary")) or text.lstrip().startswith(SYSTEM_PREFIXES)
+
+
+def asks_for_work(text: str) -> bool:
+    """False for a typed line that asks for no job (see NO_REQUEST_PREFIXES, CONTROL_COMMANDS)."""
+    command = COMMAND_NAME.search(text[:300])
+    return not (text.lstrip().startswith(NO_REQUEST_PREFIXES) or (command and command.group(1).lower() in CONTROL_COMMANDS))
+
+
+def is_request(event: dict) -> bool:
+    """A typed message that starts a new job. Other typed lines still end a wait for the user."""
+    return event["kind"] == "human" and event.get("request", True)
 
 
 def looks_failed(command: str, error: bool, text: str) -> bool:
@@ -348,7 +367,8 @@ def to_events(lines: list[dict]) -> list[dict]:
                                    "teammate": teammate.group(1) if teammate else None,
                                    "notice": is_notice(obj, text)})
                 else:
-                    events.append({"kind": "human", "ts": ts, "text": text[:HUMAN_TEXT_CHARS]})
+                    events.append({"kind": "human", "ts": ts, "text": text[:HUMAN_TEXT_CHARS],
+                                   "request": asks_for_work(text)})
         prev_ts = ts
     return events
 

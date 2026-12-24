@@ -15,7 +15,7 @@
 <h3 align="center">Ask Claude Code how long a job will take, and get a real answer in minutes.</h3>
 
 <p align="center">
-  This add-on counts the whole job, with its commands and fixes, and times it from your own past sessions. After every job it checks the estimate against the real time, and it sends back any time Claude states with nothing behind it.
+  Claude gives a range for the whole job, and this add-on corrects it by how your past estimates really turned out. After every job it checks the estimate against the real time, and it sends back any time Claude states with nothing behind it.
 </p>
 
 <div align="center">
@@ -43,12 +43,12 @@
 
 ## What it adds to Claude's own estimates
 
-Claude Opus 5.6 can estimate its own work. Anthropic's guide calls these estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates) and says the model makes them from [its approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6). This add-on works from what your own computer recorded.
+Claude Opus 5.6 can estimate its own work. Anthropic's guide calls these estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates) and says the model makes them from [its approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6). This add-on starts from Claude's range and corrects it with what your own computer recorded.
 
 | | Claude's own estimate | With AI Time Estimator |
 |---|---|---|
-| **What it is based on** | The model's writing speed | Your past sessions: how long Claude's steps, tools and commands really took |
-| **Tests, builds and installs** | "Plus however long your installs, type checks and test runs take" | Timed from their earlier runs on your computer, and included |
+| **What it is based on** | The model's writing speed | Claude's range for this job, corrected by how your earlier estimates turned out |
+| **Tests, builds and installs** | "Plus however long your installs, type checks and test runs take" | Included in the range, and cross-checked with their earlier run times on your computer |
 | **After the job** | The estimate is not checked | The estimate is compared with the real time. After 10 checks, the ranges adjust to your results |
 | **"That took two hours"** | Stays in the reply | Goes back to Claude with the real times from the session log |
 | **Which models answer in minutes** | Opus 5.6 and Sonnet 5.6. Opus 5.5 and Haiku 5.5 answer in hours and working days | Every model you use in Claude Code |
@@ -87,7 +87,7 @@ Pick only one way. The plugin and `install.py` do the same job, so using both wo
 
 You ask how long something will take. Claude answers with the minutes, the clock time they mean, and a range:
 
-> **About 40 min (done about 15:20), likely 25–70 min (15:05–15:50), counted from 14:40.**
+> **About 6 min (done about 12:47), likely 3–18 min (12:44–12:59), counted from 12:41.**
 
 - If you ask about several things at once, you get one small table with a row for each and a total.
 - Claude also tells you what the range depends on, and how often earlier estimates were right.
@@ -109,7 +109,7 @@ A fair question: if Claude works in the background and tells you when it's done,
 
 **When it's a real need**
 
-- **You promise a date.** A client or a manager asks when it will be ready. "About 40 minutes, likely 25–70" gives you a time to name and a margin to add.
+- **You promise a date.** A client or a manager asks when it will be ready. "About 6 minutes, likely 3–18" gives you a time to name and a margin to add.
 - **You decide now or later.** A 10-minute job fits before a meeting. A two-hour job waits for tonight.
 - **You choose what goes first.** When you know what each job costs in time, you know what to start now and what can wait.
 - **Something waits for it.** The next job needs this one's result, or a demo is at three.
@@ -129,43 +129,36 @@ The goal is not to make Claude faster. It is to know how long it takes.
 
 ## How it works
 
-1. **Count.** Claude looks at your project (it only reads, it never changes anything) and writes down what the job needs: how many files to read, how many edits, how many commands to run.
-2. **Time.** A small script turns those counts into minutes, using how fast your Claude Code really runs. It learns that from your own past sessions.
+1. **Estimate.** Claude looks at your project (it only reads, it never changes anything), gives a range in minutes of its own work, and writes down what the job needs: files to read, edits, commands to run.
+2. **Correct.** A small script moves each end of that range by how your last 20 checked estimates turned out. It also times the list of work with your own past sessions, as a second opinion.
 3. **Check.** When the job is done, the add-on compares the estimate with the real time. Time you spent reading or answering does not count, and neither does time Claude only waited.
 4. **Improve.** After 10 checked estimates, the ranges adjust themselves to your results.
 
-Claude never makes up the minutes. It only counts the work, and the script does the arithmetic.
+The answer always shows both: the corrected range and what the list of work adds up to.
 
 ## How accurate is it?
 
-You can test the timing on your own history:
+Tested on 508 real requests from the author's computer (30 October to 19 December 2026). Claude gave a range from the request alone, without opening the project, and the add-on corrected it using only requests that had already ended. The correction was chosen on the older half of the requests. These are the results on the newer half, 254 requests:
 
-```bash
-python ~/.claude/ai-time-estimator/backtest.py
-```
+| Model that estimated | Real time inside Claude's own range | Inside the corrected range |
+|---|---|---|
+| Opus 5.6 | 62% | 72% |
+| Sonnet 5.6 | 53% | 69% |
 
-This takes the work each past request really needed, times it, and asks: how often did the real time land inside the range? It tests the timing step. Before a job Claude also has to predict the work, and that part is checked on your own estimates. To see your record:
+The goal is 80%. The gain is larger than chance explains: between 5 and 14 points for Opus 5.6, and between 13 and 21 for Sonnet 5.6 (95% confidence).
+
+What this means for you:
+
+- **The gain is in the range, not in the middle number.** The middle number is Claude's own. It is typically off by about 2.7 times, up or down.
+- **The ranges are wide.** The high end of a corrected range is typically about 30 times the low end, against about 10 times for Claude's own. One request can turn out to be a two-minute answer or an hour of work.
+- **Compared with version 1.3.0,** which counted the work and timed the count: on the same 156 requests the middle number is typically off by 2.5 times instead of 3.2, and it is closer in 99 of the 156. The real time is inside the range equally often, 72%.
+- **The first 10 checked estimates are Claude's own range.** The correction starts after them.
+
+To see your own record:
 
 ```bash
 python ~/.claude/ai-time-estimator/compare.py --report
 ```
-
-On the author's computer (105 past requests it had not seen before, November 2026): **with the work known, the real time was inside the range 87 times out of 100.** The goal is 80.
-
-By size of the job:
-
-| Estimate | Requests | Real time inside the range | Real time longer than the range |
-|---|---|---|---|
-| under 5 minutes | 58 | 93% | 5% |
-| 5–20 minutes | 35 | 86% | 0% |
-| over 20 minutes | 12 | 58% | 33% |
-
-What this means for you:
-
-- **Trust the range more than the middle number.** The middle number is usually a bit too high: half the real times were under 60% of it.
-- **Long jobs are the hardest to predict.** One slow step can stretch the whole job, so a third of the long jobs ran past the end of the range.
-- **A new install is rougher at first.** It needs 10 checked estimates before it corrects itself.
-- Version 1.2 mostly improved *what counts as work* when checking estimates (for example, waiting is no longer counted). So these numbers moved only a little from version 1.1 (85% to 87%).
 
 ## Privacy
 
@@ -210,13 +203,13 @@ Or ask Claude Code: *"uninstall the AI time estimator by running its install.py 
 
 ### How the estimate is made
 
-1. A `time-estimator` subagent inspects the repo read-only, looks up similar past requests, and writes 2–3 scenarios (smooth / expected / rough) as counts: files read, edits, lines written, command runs, fix loops.
-2. `estimate.py` turns the counts into P10 / P50 / P90 minutes with a Monte Carlo simulation. The rates are measured on your machine: seconds per model turn (by model, reasoning effort and context size), the run time of each tool and shell command, output speed for long writes, and a speed spread (real ÷ predicted time of your past requests).
+1. A `time-estimator` subagent inspects the repo read-only, looks up similar past requests, writes its own range (`own_range`: low / likely / high minutes of the worker's time, meant to hold 80% of the time), and then 2–3 scenarios (smooth / expected / rough) as counts: files read, edits, lines written, command runs, fix loops.
+2. `estimate.py` corrects the own range from the newest 20 scored own-range estimates (each end moves half of the way its past misses ask for; the likely value stays) and prints it as P10 / P50 / P90. As a cross-check it turns the counts into minutes with a Monte Carlo simulation; without an `own_range`, the counts are the estimate. The rates are measured on your machine: seconds per model turn (by model, reasoning effort and context size), the run time of each tool and shell command, output speed for long writes, and a speed spread (real ÷ predicted time of your past requests).
    - Calls that waited for your approval, or were denied, are left out of the measured rates, and so is a quick read-only command or message that took 30+ s.
    - Work started in the background (an agent, a background command) costs only its launch; its run time is shown on a separate "wall clock until the last background result" line.
    - A command with a known duration (`fixed_seconds`, or `remaining_seconds` for a job already running) is a floor the range never drops below. Long jobs you time with `estimate.py --record-job NAME SECONDS` are used by name.
 3. A Stop hook (`autoscore.py`) compares each estimate with what really happened, once. Reading, answering and approving time is left out, and so is idle time waiting for background work. Work done by a background agent is measured on that agent's own transcript; work spread over several sessions is not scored unless you give an end.
-4. After 10 scored estimates, the ranges correct themselves from your results and each answer carries its track record.
+4. After 10 scored estimates, the ranges correct themselves from your results and each answer carries its track record. Own ranges and counts are corrected and tracked apart.
 
 The answer format (minutes and clock time, a table per part, written in Claude's own reply) is added to your `CLAUDE.md` by `install.py`.
 
@@ -231,7 +224,8 @@ Files written: `rates.json`, `estimates.jsonl`, `actuals.jsonl`, `jobs.jsonl`, `
 
 ### Limits of the numbers
 
-- The backtest measures the time model only (real counts in). How well the agent counts the work is what the automatic scoring and the self-correction track.
+- `backtest.py` tests the cross-check's timing only (real counts in): 87 of 100 real times inside the range, on 105 held-out requests in November 2026. When Claude also has to predict the counts, the own range is closer (see the comparison with version 1.3.0 above); that is why the own range is the estimate.
+- A job ends at your next request. Lines that ask for no job (`/compact`, `/model` and similar, `!` commands, an interruption) do not end it.
 - Work done by a background agent is scored on that agent's transcript only when the estimate names the agent (`"worker": "agent:<name>"`) or is named after it; otherwise the asking session is measured.
 - If `calibrate.py` stops recognizing model turns it prints `FORMAT CHECK FAILED`; `tools/cc_log.py` is the only file to adapt.
 

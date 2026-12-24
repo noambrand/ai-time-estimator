@@ -1,5 +1,6 @@
-# [UPDATED v1.5] estimate.py - turn the time-estimator's scenarios (operation counts) into
-# P10/P50/P90 wall-clock minutes, using the rates measured by calibrate.py.
+# [UPDATED v1.6] estimate.py - turn the time-estimator's own range ("own_range", minutes) into P10/P50/P90
+# wall-clock minutes, corrected from scored estimates. The scenarios (operation counts), timed with the rates
+# measured by calibrate.py, are the cross-check; without an own range they are the estimate.
 # Usage: python estimate.py counts.json      or      python estimate.py - < counts.json
 #        python estimate.py --record-job NAME SECONDS   (a measured run of a named long job, kept in jobs.jsonl)
 #        python estimate.py --jobs                      (the recorded jobs)
@@ -31,6 +32,7 @@ FALLBACK_LAUNCH_SECONDS = 1.0    # starting background work, until the logs hold
 MIN_SCORED = 10                  # scored estimates needed before shown ranges correct themselves
 RECENT_SCORED = 20               # the correction learns from the newest scored estimates only
 TARGET_INSIDE = 0.8              # share of real times a P10-P90 range should hold
+OWN_RANGE_STEP = 0.5             # an own range's ends move half of the way its past misses ask for (see own_correction)
 RECENT_JOB_RUNS = 20             # the newest recorded runs of a named job are its samples
 SPREAD_ON_COMMANDS = True        # scale measured shell-command samples too: the backtest holds 84% inside P10-P90 with it, 67% without
 
@@ -108,12 +110,15 @@ def turn_sampler(model_rates: dict, bucket_tokens: int):
     buckets = {int(k): v for k, v in model_rates["turn_seconds_by_ctx"].items()}
     usable = sorted(k for k, v in buckets.items() if len(v) >= MIN_BUCKET_SAMPLES)
     pooled = [s for v in buckets.values() for s in v]
+    nearest: dict[int, list[float]] = {}     # looked up once per context size, not once per simulated turn
 
     def sample(rng: random.Random, ctx: float) -> float:
         if not usable:
             return rng.choice(pooled)
         target = int(ctx) // bucket_tokens * bucket_tokens
-        return rng.choice(buckets[min(usable, key=lambda k: abs(k - target))])
+        if target not in nearest:
+            nearest[target] = buckets[min(usable, key=lambda k: abs(k - target))]
+        return rng.choice(nearest[target])
 
     return sample, usable
 
@@ -338,6 +343,27 @@ def scored_estimates() -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def method_of(row: dict) -> str:
+    """What the estimate was made from: "own_range" (Claude's own range) or "counts" (the timed scenarios; every
+    row from before own ranges). Each is corrected from its own results only: their errors differ."""
+    return row.get("method") or "counts"
+
+
+def own_range(counts: dict) -> tuple[float, float, float] | None:
+    """The estimator's own low / likely / high minutes, or None. Wrong input stops the run: a silent fallback
+    would score the counts as if they were the range."""
+    given = counts.get("own_range")
+    if given is None:
+        return None
+    try:
+        low, likely, high = (float(given[k]) for k in ("low", "likely", "high"))
+    except (KeyError, TypeError, ValueError):
+        sys.exit('own_range needs minutes: {"low": n, "likely": n, "high": n}')
+    if not (0 < low <= likely <= high < float("inf")):
+        sys.exit(f"own_range must be 0 < low <= likely <= high, got {low} / {likely} / {high}")
+    return low, likely, high
+
+
 def raw_of(row: dict, q: str) -> float:
     """The model's own number for a scored estimate (rows from before corrections only have the shown one)."""
     return float(row.get(f"raw_{q}", row[q]))
@@ -372,6 +398,31 @@ def corrected(p10: float, p50: float, p90: float, corr: dict) -> tuple[float, fl
     lo, hi = log_spans(p10, p50, p90)
     mid = p50 * corr["shift"]
     return mid * math.exp(-corr["width"] * lo), mid, mid * math.exp(corr["width"] * hi)
+
+
+def quantile(values: list[float], share: float) -> float:
+    s = sorted(values)
+    x = min(max(share * (len(s) + 1) - 1, 0.0), len(s) - 1.0)
+    i = int(x)
+    return s[i] + (x - i) * (s[min(i + 1, len(s) - 1)] - s[i])
+
+
+def own_correction(rows: list[dict]) -> dict | None:
+    """How to move each end of an own range, from the newest scored own ranges: half of the way to the factor
+    that would have left 10% of the real times below the low end and 10% above the high end. The likely value
+    stays: shifting it did not bring it closer (508 past requests; chosen on the older half of them, better than
+    the uncorrected range and than correction() on the newer half)."""
+    rows = [r for r in rows if is_final(r) and r["active_min"] > 0 and raw_of(r, "p10") > 0][-RECENT_SCORED:]
+    if len(rows) < MIN_SCORED:
+        return None
+    tail = (1 - TARGET_INSIDE) / 2
+    low = quantile([math.log(r["active_min"] / raw_of(r, "p10")) for r in rows], tail)
+    high = quantile([math.log(r["active_min"] / raw_of(r, "p90")) for r in rows], 1 - tail)
+    return {"n": len(rows), "low": round(math.exp(OWN_RANGE_STEP * low), 3), "high": round(math.exp(OWN_RANGE_STEP * high), 3)}
+
+
+def own_corrected(p10: float, p50: float, p90: float, corr: dict) -> tuple[float, float, float]:
+    return min(p10 * corr["low"], p50), p50, max(p90 * corr["high"], p50)
 
 
 def track_record(rows: list[dict]) -> str:
@@ -424,11 +475,16 @@ def main() -> None:
         counts["start_context_tokens"] = session["ctx"]
     model, mr = pick_model(rates, counts["worker_model"])
     res = simulate(counts, rates, mr, project, jobs=load_jobs())
-    scored = scored_estimates()
-    corr = correction(scored)
-    floor = res["floor"]          # known waits: the self-correction shifts only the part around them
-    p10, p50, p90 = (tuple(floor + p for p in corrected(res["p10"] - floor, res["p50"] - floor, res["p90"] - floor, corr))
-                     if corr else (res["p10"], res["p50"], res["p90"]))
+    own = own_range(counts)
+    method = "own_range" if own else "counts"
+    scored = [r for r in scored_estimates() if method_of(r) == method]
+    floor = res["floor"]          # known waits: no correction moves an end below them
+    if own:
+        raw, corr = tuple(max(floor, p) for p in own), own_correction(scored)
+        p10, p50, p90 = (max(floor, p) for p in own_corrected(*raw, corr)) if corr else raw
+    else:
+        raw, corr = (res["p10"], res["p50"], res["p90"]), correction(scored)
+        p10, p50, p90 = tuple(floor + p for p in corrected(*(p - floor for p in raw), corr)) if corr else raw
 
     est_id = "E" + time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:3]  # unique even within one second
     record = {"id": est_id, "ts": time.time(), "project": project, "model": model,
@@ -436,7 +492,8 @@ def main() -> None:
               "effort": counts.get("worker_effort", ""), "task": counts.get("task", ""),
               "task_type": counts.get("task_type", "other"), "counts": counts,
               "p10": round(p10, 2), "p50": round(p50, 2), "p90": round(p90, 2),
-              "raw_p10": round(res["p10"], 2), "raw_p50": round(res["p50"], 2), "raw_p90": round(res["p90"], 2),
+              "method": method, "raw_p10": round(raw[0], 2), "raw_p50": round(raw[1], 2), "raw_p90": round(raw[2], 2),
+              "counts_p50": round(res["p50"], 2),
               "correction": corr,
               "median_turns": res["median_parts"]["turns"], "rates_generated": rates.get("generated"),
               "wall": {f"p{q}": round(v, 2) for q, v in res["wall"].items()} if res["wall"] else None,
@@ -453,9 +510,13 @@ def main() -> None:
         print(f"Wall clock until the last background result: P10 {w[10]:.1f} | P50 {w[50]:.1f} | P90 {w[90]:.1f} min"
               " (background work runs on its own; the AI time above counts only its launch)")
     if corr:
-        print(f"Corrected from the last {corr['n']} scored estimates (real/predicted x{corr['shift']:.2f}, range "
-              f"x{corr['width']:.2f}). Model alone: P10 {res['p10']:.1f} | P50 {res['p50']:.1f} | P90 {res['p90']:.1f} min")
+        how = (f"low end x{corr['low']:.2f}, high end x{corr['high']:.2f}" if own
+               else f"real/predicted x{corr['shift']:.2f}, range x{corr['width']:.2f}")
+        print(f"Corrected from the last {corr['n']} scored estimates ({how}). {'Own range' if own else 'Model alone'}: P10 {raw[0]:.1f} | P50 {raw[1]:.1f} | "
+              f"P90 {raw[2]:.1f} min")
     print(f"Track record: {track_record(scored)}.")
+    if own:
+        print(f"Cross-check from the counts: P10 {res['p10']:.1f} | P50 {res['p50']:.1f} | P90 {res['p90']:.1f} min")
     print("By scenario (median): " + " | ".join(f"{n} {m:.1f} min ({w:.0%})" for n, w, m in res["by_scenario"]))
     print(f"Median breakdown: {p['turns']:.0f} model turns {p['model'] / 60:.1f} min | tools {p['tools'] / 60:.1f} min"
           f" | shell commands {p['commands'] / 60:.1f} min | long writes {p['writes'] / 60:.1f} min")
