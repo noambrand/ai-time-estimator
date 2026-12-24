@@ -18,7 +18,7 @@
     <text x="72" y="250" font-size="64" font-weight="600" fill="#17324D" letter-spacing="-0.5">AI Time Estimator</text>
     <text x="75" y="304" font-size="34" fill="#4E6479">for Claude Code</text>
     <text x="75" y="394" font-size="26" fill="#17324D">Ask how long a task will take.</text>
-    <text x="75" y="432" font-size="26" fill="#17324D">Get minutes measured on your own machine.</text>
+    <text x="75" y="432" font-size="26" fill="#17324D">Get minutes, then see if they were right.</text>
     <text x="75" y="560" font-size="22" fill="#4E6479">Free and open source. One-command install.</text>
 
     <g transform="translate(-35 90) scale(1.1)">
