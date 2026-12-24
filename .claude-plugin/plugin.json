@@ -1,8 +1,8 @@
 {
   "name": "ai-time-estimator",
   "displayName": "AI Time Estimator",
-  "version": "1.3.0",
-  "description": "Ask Claude Code how long a task will take and get an answer in its own working minutes, measured from your local transcripts. Every estimate is scored after the work, and the ranges correct themselves. A reply that states a time with nothing behind it goes back to Claude with the real times from the session log.",
+  "version": "1.4.0",
+  "description": "Ask Claude Code how long a task will take and get an answer in its own working minutes, corrected by how your past estimates turned out. Every estimate is scored after the work, and the ranges correct themselves. A reply that states a time with nothing behind it goes back to Claude with the real times from the session log.",
   "author": {
     "name": "Noam Brand",
     "url": "https://github.com/noambrand"

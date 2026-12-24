@@ -1,4 +1,4 @@
-# [UPDATED v1.1] autoscore.py - Claude Code Stop hook: scores time estimates automatically, so nobody
+# [UPDATED v1.2] autoscore.py - Claude Code Stop hook: scores time estimates automatically, so nobody
 # has to run compare.py. Reads the hook JSON on stdin, looks only at this session's transcript (and its
 # subagents), and scores the estimates made in it during the last day. An estimate's window ends at the user's
 # next message after the work started (a new request), or where the next estimate for the same worker begins.
@@ -90,7 +90,7 @@ def score_session(transcript: Path, now: float | None = None, only: set | None =
         next_ts = later[0]["ts"] if later else float("inf")
         if later:
             main_events, _ = compare.session_streams(transcript, est["ts"])
-            if not any(e["kind"] == "human" and e["ts"] < next_ts for e in main_events):
+            if not any(cc_log.is_request(e) and e["ts"] < next_ts for e in main_events):
                 continue  # superseded: the estimator re-ran estimate.py for the same worker before anyone replied
         row = score_window(est, transcript, now, next_ts)
         if row:
