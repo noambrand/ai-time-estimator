@@ -41,6 +41,12 @@
 
 ---
 
+<div align="center">
+
+<img src="assets/human-weeks.jpg" width="460" alt="Cartoon: at a meeting, a man leans toward a small orange robot beside a laptop and asks: When you said two weeks, did you mean human weeks?">
+
+</div>
+
 ## What it adds to Claude's own estimates
 
 Claude Opus 5.6 can estimate its own work. Anthropic's guide calls these estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates) and says the model makes them from [its approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6). This add-on starts from Claude's range and corrects it with what your own computer recorded.
