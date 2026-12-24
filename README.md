@@ -15,7 +15,7 @@
 <h3 align="center">Ask Claude Code how long a job will take, and get a real answer in minutes.</h3>
 
 <p align="center">
-  On its own, Claude says things like "2–3 days" for work it finishes in 20 minutes. This add-on makes Claude count the work and time it with the speed of your own computer and sessions. After every job it checks how close it was, so it gets better over time.
+  This add-on counts the whole job, with its commands and fixes, and times it from your own past sessions. After every job it checks the estimate against the real time, and it sends back any time Claude states with nothing behind it.
 </p>
 
 <div align="center">
@@ -27,6 +27,7 @@
 </div>
 
 <p align="center">
+  <a href="#what-it-adds-to-claudes-own-estimates">What it adds</a> &bull;
   <a href="#install-in-one-minute">Install</a> &bull;
   <a href="#what-an-answer-looks-like">What you get</a> &bull;
   <a href="#times-claude-states-on-its-own">Time figures checked</a> &bull;
@@ -39,6 +40,20 @@
 </p>
 
 ---
+
+## What it adds to Claude's own estimates
+
+Claude Opus 5.6 can estimate its own work. Anthropic's guide calls these estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates) and says the model makes them from [its approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6). This add-on works from what your own computer recorded.
+
+| | Claude's own estimate | With AI Time Estimator |
+|---|---|---|
+| **What it is based on** | The model's writing speed | Your past sessions: how long Claude's steps, tools and commands really took |
+| **Tests, builds and installs** | "Plus however long your installs, type checks and test runs take" | Timed from their earlier runs on your computer, and included |
+| **After the job** | The estimate is not checked | The estimate is compared with the real time. After 10 checks, the ranges adjust to your results |
+| **"That took two hours"** | Stays in the reply | Goes back to Claude with the real times from the session log |
+| **Which models answer in minutes** | Opus 5.6 and Sonnet 5.6. Opus 5.5 and Haiku 5.5 answer in hours and working days | Every model you use in Claude Code |
+
+<sub>The model answers and the quote come from two questions (a CSV export, and moving a 40-file project to TypeScript), each asked three times per model on 24 December 2026, with no project open.</sub>
 
 ## Install in one minute
 
@@ -79,21 +94,13 @@ You ask how long something will take. Claude answers with the minutes, the clock
 - The answer always comes in Claude's own message. You never have to open anything to read it.
 - You can also type `/estimate-here <task>` to get an estimate in the current chat. Claude then waits for your go before it starts.
 
-## Why use it
-
-| Claude on its own | With AI Time Estimator |
-|---|---|
-| "This will take 2–3 days" for work done in 20 minutes | "About 7 min, likely 4–16 min" |
-| A guess based on how long a person would take | A count of the work, timed with your own speed |
-| Never finds out how wrong it was | Checks every estimate afterwards and learns from it |
-| "I worked on this for hours" after 9 minutes | Gets that sentence back with the real times from the session log |
-
 ## Times Claude states on its own
 
-Claude often writes "that took two hours" or "as I said an hour ago" when the session log shows 9 minutes. The add-on reads each reply as Claude finishes it. A reply that gives a time with no clock time, date or estimate behind it goes straight back to Claude, together with the real times from this session: when your request came in, how many minutes of work it has had, when the session began. Claude then rewrites the figure from those times, or says it has no measured basis.
+Claude can write "that took two hours" or "as I said an hour ago" when the session log shows 9 minutes. The add-on reads each reply as Claude finishes it. A reply that gives a time with no clock time, date or estimate behind it goes straight back to Claude, together with the real times from this session: when your request came in, how many minutes of work it has had, when the session began. Claude then rewrites the figure from those times, or says it has no measured basis.
 
 - Only Claude's own sentences count: code, quoted text and quoted lines are skipped.
 - English and Hebrew phrases are both checked.
+- On the author's computer it sent back 20 replies between 13 and 24 December 2026, 3 of them written by Opus 5.6.
 - To turn it off, create an empty file named `duration-check.off` in `~/.claude/ai-time-estimator/`.
 
 ## Who needs it, and who doesn't
@@ -102,7 +109,7 @@ A fair question: if Claude works in the background and tells you when it's done,
 
 **When it's a real need**
 
-- **You promise a date.** A client or a manager asks when it will be ready. "About 40 minutes, likely 25–70" is a promise you can keep. Claude's own "2–3 days" is wrong by days.
+- **You promise a date.** A client or a manager asks when it will be ready. "About 40 minutes, likely 25–70" gives you a time to name and a margin to add.
 - **You decide now or later.** A 10-minute job fits before a meeting. A two-hour job waits for tonight.
 - **You choose what goes first.** When you know what each job costs in time, you know what to start now and what can wait.
 - **Something waits for it.** The next job needs this one's result, or a demo is at three.
@@ -116,7 +123,7 @@ Sometimes you just want to know whether to wait five minutes or come back in an 
 
 **When you can skip it**
 
-If Claude works in the background and tells you when it's done, nothing waits on the result, nobody expects a date, and usage is not a concern, the exact minutes change nothing. Come back when you need to promise a date.
+If Claude works in the background and tells you when it's done, nothing waits on the result, nobody expects a date, and usage is not a concern, the exact minutes change nothing. If you use Opus 5.6 or Sonnet 5.6 and a rough figure is enough, ask Claude directly. Come back when you need to promise a date.
 
 The goal is not to make Claude faster. It is to know how long it takes.
 
@@ -131,15 +138,19 @@ Claude never makes up the minutes. It only counts the work, and the script does 
 
 ## How accurate is it?
 
-You can test it on your own history:
+You can test the timing on your own history:
 
 ```bash
 python ~/.claude/ai-time-estimator/backtest.py
 ```
 
-This replays your past requests and asks: how often did the real time land inside the range the estimator would have given?
+This takes the work each past request really needed, times it, and asks: how often did the real time land inside the range? It tests the timing step. Before a job Claude also has to predict the work, and that part is checked on your own estimates. To see your record:
 
-On the author's computer (105 past requests it had not seen before): **the real time was inside the range 87 times out of 100.** The goal is 80.
+```bash
+python ~/.claude/ai-time-estimator/compare.py --report
+```
+
+On the author's computer (105 past requests it had not seen before, November 2026): **with the work known, the real time was inside the range 87 times out of 100.** The goal is 80.
 
 By size of the job:
 
