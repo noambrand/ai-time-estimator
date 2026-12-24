@@ -1,5 +1,5 @@
-# [UPDATED v1.6] estimate.py - turn the time-estimator's own range ("own_range", minutes) into P10/P50/P90
-# wall-clock minutes, corrected from scored estimates. The scenarios (operation counts), timed with the rates
+# [UPDATED v1.7] estimate.py - turn the time-estimator's own range ("own_range", minutes) into P10/P50/P90
+# wall-clock minutes, its ends stretched because Claude is too sure of itself. The scenarios (operation counts), timed with the rates
 # measured by calibrate.py, are the cross-check; without an own range they are the estimate.
 # Usage: python estimate.py counts.json      or      python estimate.py - < counts.json
 #        python estimate.py --record-job NAME SECONDS   (a measured run of a named long job, kept in jobs.jsonl)
@@ -32,7 +32,7 @@ FALLBACK_LAUNCH_SECONDS = 1.0    # starting background work, until the logs hold
 MIN_SCORED = 10                  # scored estimates needed before shown ranges correct themselves
 RECENT_SCORED = 20               # the correction learns from the newest scored estimates only
 TARGET_INSIDE = 0.8              # share of real times a P10-P90 range should hold
-OWN_RANGE_STEP = 0.5             # an own range's ends move half of the way its past misses ask for (see own_correction)
+OWN_RANGE_STRETCH = 2.0          # Claude's own range is too narrow: its low end is halved, its high end doubled (see stretched)
 RECENT_JOB_RUNS = 20             # the newest recorded runs of a named job are its samples
 SPREAD_ON_COMMANDS = True        # scale measured shell-command samples too: the backtest holds 84% inside P10-P90 with it, 67% without
 
@@ -400,29 +400,11 @@ def corrected(p10: float, p50: float, p90: float, corr: dict) -> tuple[float, fl
     return mid * math.exp(-corr["width"] * lo), mid, mid * math.exp(corr["width"] * hi)
 
 
-def quantile(values: list[float], share: float) -> float:
-    s = sorted(values)
-    x = min(max(share * (len(s) + 1) - 1, 0.0), len(s) - 1.0)
-    i = int(x)
-    return s[i] + (x - i) * (s[min(i + 1, len(s) - 1)] - s[i])
-
-
-def own_correction(rows: list[dict]) -> dict | None:
-    """How to move each end of an own range, from the newest scored own ranges: half of the way to the factor
-    that would have left 10% of the real times below the low end and 10% above the high end. The likely value
-    stays: shifting it did not bring it closer (508 past requests; chosen on the older half of them, better than
-    the uncorrected range and than correction() on the newer half)."""
-    rows = [r for r in rows if is_final(r) and r["active_min"] > 0 and raw_of(r, "p10") > 0][-RECENT_SCORED:]
-    if len(rows) < MIN_SCORED:
-        return None
-    tail = (1 - TARGET_INSIDE) / 2
-    low = quantile([math.log(r["active_min"] / raw_of(r, "p10")) for r in rows], tail)
-    high = quantile([math.log(r["active_min"] / raw_of(r, "p90")) for r in rows], 1 - tail)
-    return {"n": len(rows), "low": round(math.exp(OWN_RANGE_STEP * low), 3), "high": round(math.exp(OWN_RANGE_STEP * high), 3)}
-
-
-def own_corrected(p10: float, p50: float, p90: float, corr: dict) -> tuple[float, float, float]:
-    return min(p10 * corr["low"], p50), p50, max(p90 * corr["high"], p50)
+def stretched(p10: float, p50: float, p90: float) -> tuple[float, float, float]:
+    """Claude's own range with the low end halved and the high end doubled; the likely value stays. On 508 past
+    requests (Oct-Dec 2026) it held 81% of the real times against 64% for the bare range (Opus 5.6), 76% against
+    54% (Sonnet 5.6). Corrections learned from the last 20-50 results were no closer to the 80% goal."""
+    return p10 / OWN_RANGE_STRETCH, p50, p90 * OWN_RANGE_STRETCH
 
 
 def track_record(rows: list[dict]) -> str:
@@ -480,8 +462,8 @@ def main() -> None:
     scored = [r for r in scored_estimates() if method_of(r) == method]
     floor = res["floor"]          # known waits: no correction moves an end below them
     if own:
-        raw, corr = tuple(max(floor, p) for p in own), own_correction(scored)
-        p10, p50, p90 = (max(floor, p) for p in own_corrected(*raw, corr)) if corr else raw
+        raw, corr = tuple(max(floor, p) for p in own), None
+        p10, p50, p90 = (max(floor, p) for p in stretched(*raw))
     else:
         raw, corr = (res["p10"], res["p50"], res["p90"]), correction(scored)
         p10, p50, p90 = tuple(floor + p for p in corrected(*(p - floor for p in raw), corr)) if corr else raw
@@ -510,12 +492,13 @@ def main() -> None:
         print(f"Wall clock until the last background result: P10 {w[10]:.1f} | P50 {w[50]:.1f} | P90 {w[90]:.1f} min"
               " (background work runs on its own; the AI time above counts only its launch)")
     if corr:
-        how = (f"low end x{corr['low']:.2f}, high end x{corr['high']:.2f}" if own
-               else f"real/predicted x{corr['shift']:.2f}, range x{corr['width']:.2f}")
-        print(f"Corrected from the last {corr['n']} scored estimates ({how}). {'Own range' if own else 'Model alone'}: P10 {raw[0]:.1f} | P50 {raw[1]:.1f} | "
+        print(f"Corrected from the last {corr['n']} scored estimates (real/predicted x{corr['shift']:.2f}, range "
+              f"x{corr['width']:.2f}). Model alone: P10 {raw[0]:.1f} | P50 {raw[1]:.1f} | "
               f"P90 {raw[2]:.1f} min")
     print(f"Track record: {track_record(scored)}.")
     if own:
+        print(f"Own range: P10 {raw[0]:.1f} | P50 {raw[1]:.1f} | P90 {raw[2]:.1f} min (shown with the low end halved and the "
+              f"high end doubled)")
         print(f"Cross-check from the counts: P10 {res['p10']:.1f} | P50 {res['p50']:.1f} | P90 {res['p90']:.1f} min")
     print("By scenario (median): " + " | ".join(f"{n} {m:.1f} min ({w:.0%})" for n, w, m in res["by_scenario"]))
     print(f"Median breakdown: {p['turns']:.0f} model turns {p['model'] / 60:.1f} min | tools {p['tools'] / 60:.1f} min"

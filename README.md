@@ -15,7 +15,7 @@
 <h3 align="center">Ask Claude Code how long a job will take, and get a real answer in minutes.</h3>
 
 <p align="center">
-  Claude gives a range for the whole job, and this add-on corrects it by how your past estimates really turned out. After every job it checks the estimate against the real time, and it sends back any time Claude states with nothing behind it.
+  You get minutes, a clock time and a range that held 81 of 100 real jobs. After every job the add-on checks the estimate against the real time, and it corrects Claude when it states a time with nothing behind it.
 </p>
 
 <div align="center">
@@ -49,13 +49,13 @@
 
 ## What it adds to Claude's own estimates
 
-Claude Opus 5.6 can estimate its own work. Anthropic's guide calls these estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates) and says the model makes them from [its approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6). This add-on starts from Claude's range and corrects it with what your own computer recorded.
+Opus 5.6 and Sonnet 5.6, released on 21 December 2026, can estimate their own work. They are told [their approximate writing speed](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6), and Anthropic's guide calls the estimates [rough](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#time-estimates). Opus 5.5 and Haiku 5.5 still answer in working days. The add-on starts from Claude's own range and works with all of them.
 
 | | Claude's own estimate | With AI Time Estimator |
 |---|---|---|
-| **What it is based on** | The model's writing speed | Claude's range for this job, corrected by how your earlier estimates turned out |
+| **How often the real time is inside the range** | 64 of 100 jobs (Opus 5.6) | 81 of 100 jobs |
 | **Tests, builds and installs** | "Plus however long your installs, type checks and test runs take" | Included in the range, and cross-checked with their earlier run times on your computer |
-| **After the job** | The estimate is not checked | The estimate is compared with the real time. After 10 checks, the ranges adjust to your results |
+| **After the job** | The estimate is not checked | The estimate is compared with the real time, and the next answer says how many were right |
 | **"That took two hours"** | Stays in the reply | Goes back to Claude with the real times from the session log |
 | **Which models answer in minutes** | Opus 5.6 and Sonnet 5.6. Opus 5.5 and Haiku 5.5 answer in hours and working days | Every model you use in Claude Code |
 
@@ -136,29 +136,33 @@ The goal is not to make Claude faster. It is to know how long it takes.
 ## How it works
 
 1. **Estimate.** Claude looks at your project (it only reads, it never changes anything), gives a range in minutes of its own work, and writes down what the job needs: files to read, edits, commands to run.
-2. **Correct.** A small script moves each end of that range by how your last 20 checked estimates turned out. It also times the list of work with your own past sessions, as a second opinion.
+2. **Widen.** Claude's ranges are too narrow, so a small script halves the low number and doubles the high one. It also times the list of work with your own past sessions, as a second opinion.
 3. **Check.** When the job is done, the add-on compares the estimate with the real time. Time you spent reading or answering does not count, and neither does time Claude only waited.
-4. **Improve.** After 10 checked estimates, the ranges adjust themselves to your results.
+4. **Report.** The next answer says how many of your past estimates landed inside their range.
 
-The answer always shows both: the corrected range and what the list of work adds up to.
+The full answer shows both: the range and what the list of work adds up to.
 
 ## How accurate is it?
 
-Tested on 508 real requests from the author's computer (30 October to 19 December 2026). Claude gave a range from the request alone, without opening the project, and the add-on corrected it using only requests that had already ended. The correction was chosen on the older half of the requests. These are the results on the newer half, 254 requests:
+"3 to 18 minutes" was right if the job took 12, and wrong if it took 25. This is how often the range was right, on real past jobs from the author's computer:
 
-| Model that estimated | Real time inside Claude's own range | Inside the corrected range |
-|---|---|---|
-| Opus 5.6 | 62% | 72% |
-| Sonnet 5.6 | 53% | 69% |
+| Model that estimated | Jobs | Claude alone | With the add-on |
+|---|---|---|---|
+| Opus 5.6 | 508 | 64 of 100 | **81 of 100** |
+| Sonnet 5.6 | 508 | 54 of 100 | **76 of 100** |
+| Opus 5.5 | 110 | 65 of 100 | **85 of 100** |
+| Haiku 5.5 | 110 | 63 of 100 | **85 of 100** |
 
-The goal is 80%. The gain is larger than chance explains: between 5 and 14 points for Opus 5.6, and between 13 and 21 for Sonnet 5.6 (95% confidence).
+The goal is 80. The 508 jobs are from 30 October to 19 December 2026, the 110 from 20 to 24 December. Each model was asked for minutes of its own work, and saw the request and the message before it, not the project. Your jobs may turn out differently; the add-on keeps score of them.
 
 What this means for you:
 
-- **The gain is in the range, not in the middle number.** The middle number is Claude's own. It is typically off by about 2.7 times, up or down.
-- **The ranges are wide.** The high end of a corrected range is typically about 30 times the low end, against about 10 times for Claude's own. One request can turn out to be a two-minute answer or an hour of work.
-- **Compared with version 1.3.0,** which counted the work and timed the count: on the same 156 requests the middle number is typically off by 2.5 times instead of 3.2, and it is closer in 99 of the 156. The real time is inside the range equally often, 72%.
-- **The first 10 checked estimates are Claude's own range.** The correction starts after them.
+- **Promise the high number.** With Opus 5.6, 89 of 100 jobs were done by then.
+- **The range gets wider.** A typical Opus 5.6 range goes from "1.5 to 22 minutes" to "1 to 44 minutes".
+- **The most likely number is Claude's own.** It is often off by two or three times, up or down.
+- **It works from the first estimate.** There is nothing to learn or set up first.
+- **You can do the widening in your head:** halve the low number, double the high one. The add-on does it for you, checks every estimate, and catches wrong times.
+- **Compared with version 1.3.0,** which counted the work and timed the count: on the same 156 requests the most likely number is typically off by 2.5 times instead of 3.2, and closer in 99 of the 156.
 
 To see your own record:
 
@@ -210,12 +214,12 @@ Or ask Claude Code: *"uninstall the AI time estimator by running its install.py 
 ### How the estimate is made
 
 1. A `time-estimator` subagent inspects the repo read-only, looks up similar past requests, writes its own range (`own_range`: low / likely / high minutes of the worker's time, meant to hold 80% of the time), and then 2–3 scenarios (smooth / expected / rough) as counts: files read, edits, lines written, command runs, fix loops.
-2. `estimate.py` corrects the own range from the newest 20 scored own-range estimates (each end moves half of the way its past misses ask for; the likely value stays) and prints it as P10 / P50 / P90. As a cross-check it turns the counts into minutes with a Monte Carlo simulation; without an `own_range`, the counts are the estimate. The rates are measured on your machine: seconds per model turn (by model, reasoning effort and context size), the run time of each tool and shell command, output speed for long writes, and a speed spread (real ÷ predicted time of your past requests).
+2. `estimate.py` halves the low end of the own range, doubles its high end and prints it as P10 / P50 / P90 (the likely value stays). Corrections learned from the last 20 to 50 scored estimates were tested too and came no closer to the 80% goal. As a cross-check it turns the counts into minutes with a Monte Carlo simulation; without an `own_range`, the counts are the estimate. The rates are measured on your machine: seconds per model turn (by model, reasoning effort and context size), the run time of each tool and shell command, output speed for long writes, and a speed spread (real ÷ predicted time of your past requests).
    - Calls that waited for your approval, or were denied, are left out of the measured rates, and so is a quick read-only command or message that took 30+ s.
    - Work started in the background (an agent, a background command) costs only its launch; its run time is shown on a separate "wall clock until the last background result" line.
    - A command with a known duration (`fixed_seconds`, or `remaining_seconds` for a job already running) is a floor the range never drops below. Long jobs you time with `estimate.py --record-job NAME SECONDS` are used by name.
 3. A Stop hook (`autoscore.py`) compares each estimate with what really happened, once. Reading, answering and approving time is left out, and so is idle time waiting for background work. Work done by a background agent is measured on that agent's own transcript; work spread over several sessions is not scored unless you give an end.
-4. After 10 scored estimates, the ranges correct themselves from your results and each answer carries its track record. Own ranges and counts are corrected and tracked apart.
+4. Each answer carries its track record. Without an own range, the count-based ranges correct themselves after 10 scored estimates.
 
 The answer format (minutes and clock time, a table per part, written in Claude's own reply) is added to your `CLAUDE.md` by `install.py`.
 
