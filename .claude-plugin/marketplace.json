@@ -4,7 +4,7 @@
     "name": "Noam Brand",
     "url": "https://github.com/noambrand"
   },
-  "description": "AI Time Estimator: answers how long a Claude Code task will take, in AI minutes measured on your own machine.",
+  "description": "AI Time Estimator: answers how long a Claude Code task will take, in minutes of its own work, and checks afterwards if it was right.",
   "plugins": [
     {
       "name": "ai-time-estimator",
